@@ -12,30 +12,29 @@ jobs:
       image: espressif/idf:v5.2.2
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Locate project directory and build
+      - name: Build ESP32 Firmware
+        shell: bash
         run: |
           set -e
-          if [ -f "CMakeLists.txt" ] && grep -q "project(" CMakeLists.txt; then
-            PROJ_DIR="."
-          elif [ -f "esp32_fast_router/CMakeLists.txt" ]; then
-            PROJ_DIR="esp32_fast_router"
-          else
-            SUB_CMAKE=$(find . -maxdepth 2 -name "CMakeLists.txt" -exec grep -l "project(" {} + | head -n 1)
-            [ -n "$SUB_CMAKE" ] && PROJ_DIR=$(dirname "$SUB_CMAKE") || { echo "Project root not found"; exit 1; }
+          # تفعيل بيئة ESP-IDF يدوياً لأن GitHub Actions يتجاوز ENTRYPOINT الخاص بالحاوية
+          source /opt/esp/idf/export.sh
+
+          # التأكد من وجود مجلد main بالإنجليزية حتى لو تم رفعه باسم عربي بالخطأ
+          if [ ! -d "main" ] && [ -d "رئيسي" ]; then
+            mv "رئيسي" main
           fi
 
-          cd "$PROJ_DIR"
           idf.py set-target esp32
           idf.py build
 
           mkdir -p /tmp/firmware_out
           cp build/bootloader/bootloader.bin /tmp/firmware_out/
           cp build/partition_table/partition-table.bin /tmp/firmware_out/
-          cp build/*.bin /tmp/firmware_out/
+          cp build/esp32_fast_router.bin /tmp/firmware_out/
 
-      - name: Upload firmware binaries
+      - name: Upload BIN Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: esp32-fast-router-bins
