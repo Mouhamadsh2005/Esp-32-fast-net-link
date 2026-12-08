@@ -1,0 +1,39 @@
+# ===================== الهدف =====================
+CONFIG_IDF_TARGET="esp32"
+
+# ===================== تفعيل NAT (NAPT) في lwIP =====================
+# هذا هو العنصر الأساسي الذي يحوّل الـ ESP32 فعلياً إلى راوتر/مودم
+CONFIG_LWIP_IPV4_NAPT=y
+CONFIG_LWIP_IP_FORWARD=y
+
+# ===================== تكبير جداول NAT (لعدد أكبر من الأجهزة المتصلة) =====================
+CONFIG_LWIP_IP_NAPT_PORTMAP=y
+CONFIG_LWIP_MAX_UDP_PCBS=16
+
+# ===================== تحسين أداء الشبكة اللاسلكية =====================
+# زيادة البافرات يقلل فقدان الحزم تحت الحمل العالي (أهم نقطة لرفع السرعة الفعلية)
+CONFIG_ESP32_WIFI_STATIC_RX_BUFFER_NUM=16
+CONFIG_ESP32_WIFI_DYNAMIC_RX_BUFFER_NUM=64
+CONFIG_ESP32_WIFI_DYNAMIC_TX_BUFFER_NUM=64
+CONFIG_ESP32_WIFI_TX_BUFFER_TYPE=1
+CONFIG_ESP32_WIFI_AMPDU_TX_ENABLED=y
+CONFIG_ESP32_WIFI_AMPDU_RX_ENABLED=y
+CONFIG_ESP32_WIFI_RX_BA_WIN=16
+CONFIG_ESP32_WIFI_NVS_ENABLED=y
+
+# تقليل زمن استجابة الشبكة الداخلية (LWIP)
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11680
+CONFIG_LWIP_TCP_WND_DEFAULT=11680
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=16
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=16
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=32
+
+# حجم المكدس الأساسي لمهمة الواي فاي (يمنع تعليق المهمة تحت حمل عالٍ)
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# ===================== خادم الويب (صفحة الإعداد) =====================
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# ===================== تسجيل أقل لتوفير وقت المعالج =====================
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
