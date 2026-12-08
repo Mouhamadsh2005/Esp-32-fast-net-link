@@ -18,12 +18,27 @@ jobs:
         shell: bash
         run: |
           set -e
-          # تفعيل بيئة ESP-IDF يدوياً لأن GitHub Actions يتجاوز ENTRYPOINT الخاص بالحاوية
           source /opt/esp/idf/export.sh
 
-          # التأكد من وجود مجلد main بالإنجليزية حتى لو تم رفعه باسم عربي بالخطأ
+          # إذا كان مجلد main قد حُفظ بالعربية بالخطأ بسبب الترجمة، أعد تسميته إلى main
           if [ ! -d "main" ] && [ -d "رئيسي" ]; then
             mv "رئيسي" main
+          fi
+
+          # إذا كانت ملفات المشروع داخل مجلد فرعي واحد فقط (مثل esp32_fast_router)، ادخل إليه
+          if [ ! -f "CMakeLists.txt" ]; then
+            FOUND_CMAKE=$(find . -maxdepth 2 -name "CMakeLists.txt" -exec grep -l "project(" {} + | head -n 1)
+            if [ -n "$FOUND_CMAKE" ]; then
+              cd "$(dirname "$FOUND_CMAKE")"
+            fi
+          fi
+
+          # إزالة أي ملفات بناء أو sdkconfig قديمة لتطبيق sdkconfig.defaults بشكل نظيف
+          rm -rf build sdkconfig
+
+          # ضبط حجم الفلاش على 4MB إن لم يكن مضبوطاً في sdkconfig.defaults لتجنب مشكلة 2MB
+          if [ -f "sdkconfig.defaults" ] && ! grep -q "CONFIG_ESPTOOLPY_FLASHSIZE" sdkconfig.defaults; then
+            echo 'CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y' >> sdkconfig.defaults
           fi
 
           idf.py set-target esp32
@@ -32,7 +47,16 @@ jobs:
           mkdir -p /tmp/firmware_out
           cp build/bootloader/bootloader.bin /tmp/firmware_out/
           cp build/partition_table/partition-table.bin /tmp/firmware_out/
-          cp build/esp32_fast_router.bin /tmp/firmware_out/
+
+          APP_BIN=$(find build -maxdepth 1 -name "*.bin" ! -name "bootloader.bin" ! -name "partition-table.bin" | head -n 1)
+          if [ -z "$APP_BIN" ]; then
+            echo "لم يتم العثور على ملف التطبيق الرئيسي .bin"
+            exit 1
+          fi
+          cp "$APP_BIN" /tmp/firmware_out/
+
+          echo "=== الملفات الجاهزة للتفليش ==="
+          ls -lh /tmp/firmware_out/
 
       - name: Upload BIN Artifacts
         uses: actions/upload-artifact@v4
