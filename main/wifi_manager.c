@@ -209,12 +209,51 @@ static void event_handler(void *arg, esp_event_base_t event_base,
     }
 }
 
+/* يُضبط مرة واحدة عند الإقلاع عبر select_best_ap_channel() */
+static uint8_t s_ap_channel = 6;
+
+/* ---------- اختيار أفضل قناة AP تلقائياً (الأقل ازدحاماً من بين 1/6/11) ----------
+   يستغل قدرة شريحة الواي فاي على مسح كامل الطيف قبل البث؛ تقليل التداخل مع
+   شبكات الجيران يرفع الإنتاجية الفعلية أكثر من أي ضبط برمجي آخر في بيئة مزدحمة.
+   يُنفَّذ مرة واحدة فقط عند الإقلاع (STA مؤقت قبل تفعيل APSTA)، فلا يؤثر على
+   أي اتصال نشط لاحقاً. */
+static uint8_t select_best_ap_channel(void)
+{
+    const uint8_t candidates[3] = {1, 6, 11}; /* القنوات الوحيدة غير المتداخلة على 2.4GHz */
+    int count[3] = {0, 0, 0};
+    uint8_t best = 6;
+
+    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) return best;
+    if (esp_wifi_start() != ESP_OK) return best;
+
+    wifi_scan_config_t scan_cfg = { .show_hidden = false };
+    if (esp_wifi_scan_start(&scan_cfg, true) == ESP_OK) { /* حجب لمرة واحدة فقط عند الإقلاع، مقبول */
+        uint16_t num = MAX_SCAN_RECORDS;
+        esp_wifi_scan_get_ap_records(&num, s_scan_records);
+        for (int i = 0; i < num; i++) {
+            for (int c = 0; c < 3; c++) {
+                if (s_scan_records[i].primary == candidates[c]) count[c]++;
+            }
+        }
+        int min_idx = 0;
+        for (int c = 1; c < 3; c++) if (count[c] < count[min_idx]) min_idx = c;
+        best = candidates[min_idx];
+        ESP_LOGI(TAG, "فحص الطيف: قناة 1=%d شبكة، 6=%d شبكة، 11=%d شبكة -> اختيار القناة %d",
+                  count[0], count[1], count[2], best);
+    } else {
+        ESP_LOGW(TAG, "تعذر فحص الطيف، سيُستخدم القناة الافتراضية 6");
+    }
+
+    esp_wifi_stop(); /* سنعيد التشغيل لاحقاً في وضع APSTA بالقناة المختارة */
+    return best;
+}
+
 static void start_ap(const router_config_t *cfg)
 {
     wifi_config_t ap_config = { 0 };
     strncpy((char *)ap_config.ap.ssid, cfg->ap_ssid, sizeof(ap_config.ap.ssid) - 1);
     ap_config.ap.ssid_len = strlen(cfg->ap_ssid);
-    ap_config.ap.channel = 6; /* قيمة أولية فقط؛ في وضع APSTA يتبع تلقائياً قناة STA بعد الاتصال */
+    ap_config.ap.channel = s_ap_channel; /* مُختارة تلقائياً مرة واحدة عند الإقلاع (انظر select_best_ap_channel) */
     ap_config.ap.max_connection = 8;
     ap_config.ap.authmode = (strlen(cfg->ap_pass) >= 8) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
     strncpy((char *)ap_config.ap.password, cfg->ap_pass, sizeof(ap_config.ap.password) - 1);
@@ -313,6 +352,10 @@ void wifi_manager_init(void)
 
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init_cfg));
+
+    /* فحص سريع للطيف قبل تسجيل أي معالج أحداث (لتفادي أي تعارض مع آلة الحالات
+       الرئيسية)؛ يُشغّل الراديو مؤقتاً STA فقط ثم يوقفه ليبدأ التسلسل الطبيعي بعده */
+    s_ap_channel = select_best_ap_channel();
 
     const esp_timer_create_args_t timer_args = {
         .callback = &reconnect_timer_cb,

@@ -90,9 +90,10 @@
     <div class="sub" style="margin-bottom:8px;">إعدادات نقطة البث الخاصة بالجهاز</div>
     <label>اسم الشبكة التي يبثها ESP32</label>
     <input type="text" id="ap_ssid" placeholder="ESP32-FastRouter">
-    <label>كلمة مرورها (8 أحرف على الأقل)</label>
-    <input type="password" id="ap_pass" placeholder="كلمة المرور">
+    <label>كلمة مرورها (8 أحرف على الأقل، أو اتركها فارغة لشبكة مفتوحة)</label>
+    <input type="password" id="ap_pass" placeholder="كلمة المرور" minlength="8">
     <button class="secondary" onclick="saveAp()">حفظ إعدادات البث</button>
+    <div id="apMsg" class="msg"></div>
   </div>
 </div>
 
@@ -136,13 +137,22 @@ function connect(){
 }
 
 function saveAp(){
+  const msgEl = document.getElementById('apMsg');
   const ap_ssid = document.getElementById('ap_ssid').value.trim();
   const ap_pass = document.getElementById('ap_pass').value;
-  if(!ap_ssid){ return; }
+  if(!ap_ssid){ msgEl.textContent='اسم الشبكة مطلوب'; msgEl.className='msg err'; return; }
+  if(ap_pass.length > 0 && ap_pass.length < 8){
+    msgEl.textContent='كلمة المرور يجب أن تكون 8 أحرف على الأقل، أو اتركها فارغة';
+    msgEl.className='msg err';
+    return;
+  }
   fetch('/ap_config', {
     method:'POST',
     headers:{'Content-Type':'application/x-www-form-urlencoded'},
     body:'ap_ssid='+encodeURIComponent(ap_ssid)+'&ap_pass='+encodeURIComponent(ap_pass)
+  }).then(r=>{
+    if(r.ok){ msgEl.textContent='تم الحفظ بنجاح'; msgEl.className='msg ok'; }
+    else { msgEl.textContent='تعذر الحفظ — تحقق من كلمة المرور'; msgEl.className='msg err'; }
   });
 }
 

@@ -126,9 +126,21 @@ static esp_err_t ap_config_post_handler(httpd_req_t *req)
     extract_field(body, "ap_ssid", ssid, sizeof(ssid));
     extract_field(body, "ap_pass", pass, sizeof(pass));
 
-    if (strlen(ssid) > 0) {
-        wifi_manager_set_ap(ssid, pass);
+    if (strlen(ssid) == 0) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "اسم شبكة البث مطلوب");
+        return ESP_FAIL;
     }
+    /* إصلاح أمني: بدون هذا التحقق، كلمة مرور بين 1-7 أحرف كانت تُحوَّل صامتاً
+       لشبكة مفتوحة (authmode=OPEN) دون أي تنبيه للمستخدم أن شبكته أصبحت بلا
+       حماية فعلياً. الآن نرفض الطلب بوضوح بدل التنفيذ الصامت الخاطئ. */
+    size_t pass_len = strlen(pass);
+    if (pass_len > 0 && pass_len < 8) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+            "كلمة المرور يجب أن تكون 8 أحرف على الأقل، أو اتركها فارغة لشبكة مفتوحة");
+        return ESP_FAIL;
+    }
+
+    wifi_manager_set_ap(ssid, pass);
 
     httpd_resp_set_type(req, "application/json");
     const char *resp = "{\"result\":\"ok\"}";
