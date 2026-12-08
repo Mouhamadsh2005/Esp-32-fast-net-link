@@ -17,7 +17,7 @@ jobs:
       - name: Build ESP32 Firmware
         shell: bash
         run: |
-          set -e
+          set -o pipefail
           source /opt/esp/idf/export.sh
 
           if [ ! -d "main" ] && [ -d "رئيسي" ]; then
@@ -31,25 +31,14 @@ jobs:
             fi
           fi
 
-          # إزالة mdns من CMakeLists.txt و main.c إذا لم يكن مضافاً عبر Component Manager
-          if [ -f "main/CMakeLists.txt" ]; then
-            sed -i 's/\bmdns\b//g' main/CMakeLists.txt
-          fi
-          if [ -f "CMakeLists.txt" ]; then
-            sed -i 's/\bmdns\b//g' CMakeLists.txt
-          fi
-          if [ -f "main/main.c" ]; then
-            sed -i '/#include "mdns\.h"/d; /start_mdns();/d' main/main.c
-          fi
-
           rm -rf build sdkconfig
-
-          if [ -f "sdkconfig.defaults" ] && ! grep -q "CONFIG_ESPTOOLPY_FLASHSIZE" sdkconfig.defaults; then
-            echo 'CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y' >> sdkconfig.defaults
-          fi
-
           idf.py set-target esp32
-          idf.py build
+
+          if ! idf.py build 2>&1 | tee /tmp/build.log; then
+            echo "=== أسباب الفشل الدقيقة ==="
+            grep -iE "error:|undefined reference|implicit declaration|too few arguments|too many arguments" /tmp/build.log | tail -n 30 || true
+            exit 1
+          fi
 
           mkdir -p /tmp/firmware_out
           cp build/bootloader/bootloader.bin /tmp/firmware_out/
@@ -61,8 +50,6 @@ jobs:
             exit 1
           fi
           cp "$APP_BIN" /tmp/firmware_out/
-
-          echo "=== الملفات الجاهزة للتفليش ==="
           ls -lh /tmp/firmware_out/
 
       - name: Upload BIN Artifacts
