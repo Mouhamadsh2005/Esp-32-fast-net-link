@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Fast Router — الإعداد</title>
+<style>
+  :root{
+    --bg1:#0f0c29; --bg2:#302b63; --bg3:#24243e;
+    --accent:#00e0ff; --accent2:#7b2ff7;
+    --card:rgba(255,255,255,0.06); --text:#eef1f8; --muted:#9aa3b2;
+    --good:#2ee6a8; --bad:#ff5d7a;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; min-height:100vh; font-family:"Tahoma",Arial,sans-serif;
+    background:linear-gradient(135deg,var(--bg1),var(--bg2) 50%,var(--bg3));
+    color:var(--text); display:flex; justify-content:center; padding:24px 14px;
+  }
+  .wrap{width:100%; max-width:420px;}
+  h1{
+    text-align:center; font-size:22px; margin-bottom:4px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .sub{text-align:center; color:var(--muted); font-size:13px; margin-bottom:20px;}
+  .card{
+    background:var(--card); border:1px solid rgba(255,255,255,0.1);
+    border-radius:16px; padding:18px; margin-bottom:16px;
+    backdrop-filter:blur(8px);
+  }
+  .status-row{display:flex; justify-content:space-between; align-items:center; font-size:14px;}
+  .dot{width:10px; height:10px; border-radius:50%; display:inline-block; margin-left:6px;}
+  .dot.on{background:var(--good); box-shadow:0 0 8px var(--good);}
+  .dot.off{background:var(--bad); box-shadow:0 0 8px var(--bad);}
+  .net-item{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:10px 12px; border-radius:10px; margin-bottom:8px; cursor:pointer;
+    background:rgba(255,255,255,0.04); transition:.15s;
+  }
+  .net-item:hover{background:rgba(255,255,255,0.1);}
+  .net-item .name{font-size:14px;}
+  .net-item .sig{font-size:12px; color:var(--muted);}
+  label{font-size:13px; color:var(--muted); display:block; margin:10px 0 4px;}
+  input[type=text], input[type=password]{
+    width:100%; padding:11px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.15);
+    background:rgba(0,0,0,0.25); color:var(--text); font-size:14px; outline:none;
+  }
+  input:focus{border-color:var(--accent);}
+  button{
+    width:100%; padding:12px; margin-top:14px; border:none; border-radius:12px;
+    font-size:15px; font-weight:bold; cursor:pointer; color:#071022;
+    background:linear-gradient(90deg,var(--accent),var(--accent2)); color:#fff;
+  }
+  button.secondary{background:rgba(255,255,255,0.08); color:var(--text); font-weight:normal;}
+  .msg{font-size:13px; text-align:center; margin-top:10px; min-height:16px;}
+  .msg.ok{color:var(--good);} .msg.err{color:var(--bad);}
+  .refresh{font-size:12px; color:var(--accent); text-align:center; cursor:pointer; margin-bottom:10px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>⚡ ESP32 Fast Router</h1>
+  <div class="sub">سجّل دخول شبكة الإنترنت لتفعيل البث</div>
+
+  <div class="card">
+    <div class="status-row">
+      <span>حالة الاتصال بالإنترنت</span>
+      <span><span id="dot" class="dot off"></span><span id="statusText">غير متصل</span></span>
+    </div>
+    <div id="ipRow" class="status-row" style="margin-top:6px; display:none;">
+      <span>عنوان IP</span><span id="ipVal">-</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="refresh" onclick="scanNetworks()">↻ تحديث قائمة الشبكات</div>
+    <div id="networks">جاري البحث عن الشبكات...</div>
+
+    <label>اسم الشبكة (SSID)</label>
+    <input type="text" id="ssid" placeholder="اسم شبكة الواي فاي">
+    <label>كلمة المرور</label>
+    <input type="password" id="password" placeholder="كلمة المرور">
+    <button onclick="connect()">🚀 اتصال وبدء البث</button>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <div class="sub" style="margin-bottom:8px;">إعدادات نقطة البث الخاصة بالجهاز</div>
+    <label>اسم الشبكة التي يبثها ESP32</label>
+    <input type="text" id="ap_ssid" placeholder="ESP32-FastRouter">
+    <label>كلمة مرورها (8 أحرف على الأقل)</label>
+    <input type="password" id="ap_pass" placeholder="كلمة المرور">
+    <button class="secondary" onclick="saveAp()">حفظ إعدادات البث</button>
+  </div>
+</div>
+
+<script>
+function setMsg(text, ok){
+  const m = document.getElementById('msg');
+  m.textContent = text;
+  m.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+
+function scanNetworks(){
+  document.getElementById('networks').textContent = 'جاري البحث عن الشبكات...';
+  fetch('/scan').then(r => r.json()).then(list => {
+    const el = document.getElementById('networks');
+    el.innerHTML = '';
+    if(!list.length){ el.textContent = 'لم يتم العثور على شبكات'; return; }
+    list.sort((a,b)=>b.rssi-a.rssi);
+    list.forEach(n => {
+      const div = document.createElement('div');
+      div.className = 'net-item';
+      div.innerHTML = `<span class="name">${n.secure?'🔒':'📶'} ${n.ssid}</span><span class="sig">${n.rssi} dBm</span>`;
+      div.onclick = () => { document.getElementById('ssid').value = n.ssid; };
+      el.appendChild(div);
+    });
+  }).catch(()=>{ document.getElementById('networks').textContent = 'تعذر البحث عن الشبكات'; });
+}
+
+function connect(){
+  const ssid = document.getElementById('ssid').value.trim();
+  const password = document.getElementById('password').value;
+  if(!ssid){ setMsg('الرجاء إدخال اسم الشبكة', false); return; }
+  setMsg('جاري الاتصال...', true);
+  fetch('/connect', {
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'ssid='+encodeURIComponent(ssid)+'&password='+encodeURIComponent(password)
+  }).then(r=>r.json()).then(()=>{
+    setMsg('تم إرسال الطلب، جاري التحقق من الاتصال...', true);
+    setTimeout(refreshStatus, 3000);
+  }).catch(()=> setMsg('حدث خطأ أثناء الإرسال', false));
+}
+
+function saveAp(){
+  const ap_ssid = document.getElementById('ap_ssid').value.trim();
+  const ap_pass = document.getElementById('ap_pass').value;
+  if(!ap_ssid){ return; }
+  fetch('/ap_config', {
+    method:'POST',
+    headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'ap_ssid='+encodeURIComponent(ap_ssid)+'&ap_pass='+encodeURIComponent(ap_pass)
+  });
+}
+
+function refreshStatus(){
+  fetch('/status').then(r=>r.json()).then(s=>{
+    const dot = document.getElementById('dot');
+    const txt = document.getElementById('statusText');
+    const ipRow = document.getElementById('ipRow');
+    if(s.connected){
+      dot.className = 'dot on'; txt.textContent = 'متصل (' + s.rssi + ' dBm)';
+      ipRow.style.display = 'flex'; document.getElementById('ipVal').textContent = s.ip;
+      setMsg('متصل بنجاح! جهازك الآن يبث الإنترنت 🚀', true);
+    } else {
+      dot.className = 'dot off'; txt.textContent = 'غير متصل';
+      ipRow.style.display = 'none';
+    }
+  });
+}
+
+scanNetworks();
+refreshStatus();
+setInterval(refreshStatus, 5000);
+</script>
+</body>
+</html>
