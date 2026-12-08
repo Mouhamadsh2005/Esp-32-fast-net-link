@@ -82,6 +82,23 @@ esp_err_t storage_save_ap(const char *ssid, const char *pass)
     return ret;
 }
 
+esp_err_t storage_forget_sta(void)
+{
+    nvs_handle_t h;
+    esp_err_t ret = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (ret != ESP_OK) return ret;
+
+    /* erase_key يفشل بهدوء (ESP_ERR_NVS_NOT_FOUND) إن لم يكن المفتاح موجوداً أصلاً، وهذا مقبول */
+    nvs_erase_key(h, "sta_ssid");
+    nvs_erase_key(h, "sta_pass");
+    ret = nvs_commit(h);
+    nvs_close(h);
+
+    s_cfg.sta_ssid[0] = '\0';
+    s_cfg.sta_pass[0] = '\0';
+    return ret;
+}
+
 const router_config_t *storage_get(void)
 {
     return &s_cfg;

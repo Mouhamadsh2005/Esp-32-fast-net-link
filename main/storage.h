@@ -21,5 +21,8 @@ esp_err_t storage_save_sta(const char *ssid, const char *pass);
 /* يحفظ بيانات نقطة البث الخاصة بالـ ESP32 (AP) */
 esp_err_t storage_save_ap(const char *ssid, const char *pass);
 
+/* يمسح بيانات شبكة الإنترنت المحفوظة (STA) من الذاكرة الدائمة */
+esp_err_t storage_forget_sta(void);
+
 /* يعيد آخر نسخة محمّلة في الذاكرة دون قراءة من الفلاش */
 const router_config_t *storage_get(void);

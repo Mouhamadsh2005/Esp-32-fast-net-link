@@ -82,6 +82,7 @@
     <label>كلمة المرور</label>
     <input type="password" id="password" placeholder="كلمة المرور">
     <button onclick="connect()">🚀 اتصال وبدء البث</button>
+    <button class="secondary" onclick="forgetNetwork()">🗑 نسيان الشبكة المحفوظة</button>
     <div id="msg" class="msg"></div>
   </div>
 
@@ -145,6 +146,17 @@ function saveAp(){
   });
 }
 
+function forgetNetwork(){
+  if(!confirm('سيتم مسح بيانات شبكة الإنترنت المحفوظة، هل تريد المتابعة؟')) return;
+  fetch('/forget', {method:'POST'}).then(()=>{
+    document.getElementById('ssid').value = '';
+    document.getElementById('password').value = '';
+    setMsg('تم مسح الشبكة المحفوظة', true);
+    setTimeout(refreshStatus, 1000);
+  });
+}
+
+let ssidPrefilled = false;
 function refreshStatus(){
   fetch('/status').then(r=>r.json()).then(s=>{
     const dot = document.getElementById('dot');
@@ -157,6 +169,14 @@ function refreshStatus(){
     } else {
       dot.className = 'dot off'; txt.textContent = 'غير متصل';
       ipRow.style.display = 'none';
+    }
+    /* تعبئة اسم الشبكة المحفوظة مرة واحدة فقط (دون الكتابة فوق ما يكتبه المستخدم) */
+    if(!ssidPrefilled && s.sta_ssid && document.getElementById('ssid').value === ''){
+      document.getElementById('ssid').value = s.sta_ssid;
+      ssidPrefilled = true;
+    }
+    if(s.ap_ssid && document.getElementById('ap_ssid').value === ''){
+      document.getElementById('ap_ssid').placeholder = s.ap_ssid;
     }
   });
 }

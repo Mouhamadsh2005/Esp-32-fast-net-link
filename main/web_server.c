@@ -6,7 +6,6 @@
 #include "esp_log.h"
 #include "web_server.h"
 #include "wifi_manager.h"
-#include "dns_server.h"
 
 static const char *TAG = "web_server";
 
@@ -137,6 +136,16 @@ static esp_err_t ap_config_post_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* ---------- POST /forget : مسح شبكة الإنترنت المحفوظة والعودة لوضع الإعداد ---------- */
+static esp_err_t forget_post_handler(httpd_req_t *req)
+{
+    wifi_manager_forget_sta();
+    httpd_resp_set_type(req, "application/json");
+    const char *resp = "{\"result\":\"ok\"}";
+    httpd_resp_send(req, resp, strlen(resp));
+    return ESP_OK;
+}
+
 /* ---------- أي رابط آخر غير معروف: إعادة توجيه لصفحة الإعداد (بوابة أسيرة) ---------- */
 static esp_err_t captive_redirect_handler(httpd_req_t *req, httpd_err_code_t err)
 {
@@ -148,11 +157,14 @@ static esp_err_t captive_redirect_handler(httpd_req_t *req, httpd_err_code_t err
 
 void web_server_start(void)
 {
-    dns_server_start();
+    /* ملاحظة: خادم DNS (البوابة الأسيرة) تتحكم به wifi_manager وحدها بحسب
+       حالة الاتصال — لا نبدأه هنا كي لا يبقى يعترض كل الأسماء بعد الاتصال. */
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = 10;
     config.lru_purge_enable = true;
+    /* إصلاح خطر فيضان مكدس: مصفوفات JSON/السكان قد تحتاج أكثر من الافتراضي (4096) */
+    config.stack_size = 8192;
 
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -165,12 +177,14 @@ void web_server_start(void)
     httpd_uri_t status_uri    = { .uri = "/status",    .method = HTTP_GET,  .handler = status_get_handler };
     httpd_uri_t connect_uri   = { .uri = "/connect",   .method = HTTP_POST, .handler = connect_post_handler };
     httpd_uri_t ap_config_uri = { .uri = "/ap_config",  .method = HTTP_POST, .handler = ap_config_post_handler };
+    httpd_uri_t forget_uri    = { .uri = "/forget",    .method = HTTP_POST, .handler = forget_post_handler };
 
     httpd_register_uri_handler(server, &root_uri);
     httpd_register_uri_handler(server, &scan_uri);
     httpd_register_uri_handler(server, &status_uri);
     httpd_register_uri_handler(server, &connect_uri);
     httpd_register_uri_handler(server, &ap_config_uri);
+    httpd_register_uri_handler(server, &forget_uri);
 
     /* يلتقط روابط فحص الاتصال بالإنترنت من أندرويد/آيفون ويحوّلها لصفحة الإعداد */
     httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, captive_redirect_handler);
