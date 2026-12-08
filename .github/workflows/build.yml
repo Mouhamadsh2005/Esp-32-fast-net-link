@@ -20,12 +20,10 @@ jobs:
           set -e
           source /opt/esp/idf/export.sh
 
-          # إذا كان مجلد main قد حُفظ بالعربية بالخطأ بسبب الترجمة، أعد تسميته إلى main
           if [ ! -d "main" ] && [ -d "رئيسي" ]; then
             mv "رئيسي" main
           fi
 
-          # إذا كانت ملفات المشروع داخل مجلد فرعي واحد فقط (مثل esp32_fast_router)، ادخل إليه
           if [ ! -f "CMakeLists.txt" ]; then
             FOUND_CMAKE=$(find . -maxdepth 2 -name "CMakeLists.txt" -exec grep -l "project(" {} + | head -n 1)
             if [ -n "$FOUND_CMAKE" ]; then
@@ -33,10 +31,19 @@ jobs:
             fi
           fi
 
-          # إزالة أي ملفات بناء أو sdkconfig قديمة لتطبيق sdkconfig.defaults بشكل نظيف
+          # إزالة mdns من CMakeLists.txt و main.c إذا لم يكن مضافاً عبر Component Manager
+          if [ -f "main/CMakeLists.txt" ]; then
+            sed -i 's/\bmdns\b//g' main/CMakeLists.txt
+          fi
+          if [ -f "CMakeLists.txt" ]; then
+            sed -i 's/\bmdns\b//g' CMakeLists.txt
+          fi
+          if [ -f "main/main.c" ]; then
+            sed -i '/#include "mdns\.h"/d; /start_mdns();/d' main/main.c
+          fi
+
           rm -rf build sdkconfig
 
-          # ضبط حجم الفلاش على 4MB إن لم يكن مضبوطاً في sdkconfig.defaults لتجنب مشكلة 2MB
           if [ -f "sdkconfig.defaults" ] && ! grep -q "CONFIG_ESPTOOLPY_FLASHSIZE" sdkconfig.defaults; then
             echo 'CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y' >> sdkconfig.defaults
           fi
