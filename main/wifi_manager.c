@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
+#include "lwip/inet.h" /* htonl(): طريقة مضمونة التوافق لبناء عنوان IPv4 بدل أي ماكرو خاص بـ esp_netif قد يختلف بين الإصدارات */
 #include "wifi_manager.h"
 #include "storage.h"
 #include "dns_server.h"
@@ -70,7 +71,7 @@ static void switch_dns_to_self(void)
        دوال تحويل قد تختلف توفرها بين إصدارات ESP-IDF */
     esp_netif_dns_info_t dns = {0};
     dns.ip.type = ESP_IPADDR_TYPE_V4;
-    dns.ip.u_addr.ip4.addr = ESP_IP4TOADDR(192, 168, 4, 1);
+    dns.ip.u_addr.ip4.addr = htonl((192UL << 24) | (168UL << 16) | (4UL << 8) | 1UL);
 
     esp_netif_dhcps_stop(s_ap_netif);
     esp_netif_set_dns_info(s_ap_netif, ESP_NETIF_DNS_MAIN, &dns);
@@ -89,7 +90,7 @@ static void switch_dns_to_internet(void)
         dns.ip.u_addr.ip4.addr == 0) {
         /* احتياط موثوق إن تعذر ذلك: Google Public DNS */
         dns.ip.type = ESP_IPADDR_TYPE_V4;
-        dns.ip.u_addr.ip4.addr = ESP_IP4TOADDR(8, 8, 8, 8);
+        dns.ip.u_addr.ip4.addr = htonl((8UL << 24) | (8UL << 16) | (8UL << 8) | 8UL);
     }
 
     esp_netif_dhcps_stop(s_ap_netif);
