@@ -38,21 +38,27 @@ static char s_scan_json[1024] = "[]";
 static SemaphoreHandle_t s_scan_mutex;
 static volatile bool s_scan_in_progress = false;
 
-/* ---------- تطبيق أقصى إعدادات أداء ممكنة على الشريحة ---------- */
+/* ---------- تطبيق أقصى إعدادات أداء ممكنة على الشريحة، مع فصل الهدف لكل واجهة ----------
+   STA (الاتصال بالراوتر البعيد): نُعطي الأولوية لـ"المدى والالتقاط" لأن هذا
+   الرابط هو الذي يحتاج الوصول لمسافات بعيدة. HT20 أفضل من HT40 هنا لأن
+   حساسية الاستقبال (receiver sensitivity) على عرض نطاق أضيق أعلى بعدة dB،
+   وهذا ما يحدد فعلياً "قدرة الالتقاط من مسافة بعيدة" حسب مواصفات شريحة
+   ESP32 (حساسية ‑97dBm عند معدلات 802.11b المنخفضة مقابل ‑73dBm عند أعلى
+   معدلات OFDM) — عرض نطاق أضيق + معدل بيانات متكيف تلقائياً = مدى أكبر.
+
+   AP (بث الإشارة للعملاء القريبين عادة): نُعطي الأولوية لـ"السرعة القصوى"
+   عبر HT40 لأن مسافة العملاء من ESP32 غالباً قصيرة ولا تحتاج هذه الميزة. */
 static void apply_speed_tuning(void)
 {
-    esp_wifi_set_ps(WIFI_PS_NONE); /* إيقاف توفير الطاقة: أهم عامل لتقليل زمن الاستجابة */
+    esp_wifi_set_ps(WIFI_PS_NONE); /* إيقاف توفير الطاقة: أهم عامل لتقليل زمن الاستجابة ولرفع حساسية الاستقبال */
 
     esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
     esp_wifi_set_protocol(WIFI_IF_AP,  WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
 
-    /* HT40 يعطي أعلى معدل PHY نظري ممكن على هذه الشريحة (حتى 150Mbps بدل 72Mbps).
-       قد يسبب تداخلاً أكبر في بيئات مزدحمة بـ 2.4GHz؛ إن لاحظت عدم استقرار
-       غيّرها إلى WIFI_BW_HT20 في الطرفين أدناه. */
-    esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT40);
-    esp_wifi_set_bandwidth(WIFI_IF_AP,  WIFI_BW_HT40);
+    esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20); /* مدى أبعد لالتقاط الراوتر */
+    esp_wifi_set_bandwidth(WIFI_IF_AP,  WIFI_BW_HT40); /* سرعة أعلى للعملاء القريبين */
 
-    esp_wifi_set_max_tx_power(84); /* أقصى طاقة إرسال مسموح بها (20 dBm) */
+    esp_wifi_set_max_tx_power(84); /* أقصى طاقة إرسال مسموح بها فعلياً على هذه الشريحة (20 dBm) */
 }
 
 /* ---------- DNS: التبديل بين وضع "بوابة أسيرة" ووضع "اتصال حقيقي" ----------
@@ -202,8 +208,14 @@ static void event_handler(void *arg, esp_event_base_t event_base,
             s_retry_count = 0;
             ESP_LOGI(TAG, "تم الاتصال بالإنترنت، IP = %s", s_sta_ip);
 
+            /* إصلاح حرج إضافي: في وضع APSTA توجد واجهتا شبكة معاً (AP وSTA)،
+               ويجب تحديد STA صراحةً كواجهة المسار الافتراضي (default route)
+               وإلا فقد لا تعرف حزم عملاء الـ AP الممرَّرة طريقها فعلياً
+               للخروج عبر الإنترنت حتى مع نجاح الاتصال وتفعيل NAT. */
+            esp_netif_set_default_netif(s_sta_netif);
+
             apply_speed_tuning();
-            switch_dns_to_internet(); /* الإصلاح الحرج: يوقف اعتراض DNS ويفتح إنترنت حقيقي */
+            switch_dns_to_internet(); /* يوقف اعتراض DNS ويفتح إنترنت حقيقي */
             enable_napt();
         }
     }
@@ -328,9 +340,18 @@ void wifi_manager_scan_json(char *buf, size_t buf_len)
     }
 
     /* يطلق بحثاً جديداً في الخلفية لتحديث الذاكرة المؤقتة للمرة القادمة
-       (غير حاجز: esp_wifi_scan_start بالوسيط false) */
+       (غير حاجز: esp_wifi_scan_start بالوسيط false).
+       إطالة زمن المسح النشط على كل قناة (active dwell time) يرفع فعلياً فرصة
+       التقاط شبكات بعيدة/ضعيفة الإشارة (الحزمة الدليلية Beacon لشبكة بعيدة
+       قد تحتاج وقتاً أطول على نفس القناة لتُلتقط بثبات) — مقابل بحث أبطأ
+       قليلاً، وهو تنازل مقبول لأن هذا المسح غير حاجز أصلاً. */
     if (!s_scan_in_progress) {
-        wifi_scan_config_t scan_cfg = { .show_hidden = false };
+        wifi_scan_config_t scan_cfg = {
+            .show_hidden = false,
+            .scan_type = WIFI_SCAN_TYPE_ACTIVE,
+            .scan_time.active.min = 150,
+            .scan_time.active.max = 400,
+        };
         if (esp_wifi_scan_start(&scan_cfg, false) == ESP_OK) {
             s_scan_in_progress = true;
         }
